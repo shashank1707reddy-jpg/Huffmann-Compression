@@ -1,0 +1,11 @@
+The quick brown fox jumps over the lazy dog.
+This is a sample text file for testing the Huffman Compression System.
+Huffman coding is a lossless data compression algorithm.
+The algorithm uses a variable-length code table for encoding a source symbol.
+Frequently used characters are assigned shorter codes.
+Less frequently used characters are assigned longer codes.
+This ensures that the total number of bits used to represent the file is minimized.
+The compression efficiency depends on the statistical properties of the input data.
+For text files with natural language patterns, Huffman coding typically achieves
+a compression ratio of around 40 to 60 percent reduction in size.
+ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789
