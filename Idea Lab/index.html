@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Huffman Terminal Interface</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .glow-green { text-shadow: 0 0 10px rgba(16, 185, 129, 0.5); }
+        .border-glow { box-shadow: 0 0 15px rgba(16, 185, 129, 0.15); }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col justify-between font-mono">
+
+    <!-- Glowing Cyber Header -->
+    <header class="border-b border-emerald-500/30 bg-slate-900/50 backdrop-blur py-6">
+        <div class="max-w-5xl mx-auto px-4 flex items-center justify-between">
+            <div>
+                <h1 class="text-2xl font-black tracking-widest text-emerald-400 glow-green flex items-center">
+                    <span class="animate-pulse mr-2">●</span> HUFFMAN_CODER_v2.0
+                </h1>
+                <p class="text-xs text-slate-400 mt-1">Multi-format file compressor & binary analysis console.</p>
+            </div>
+            <div class="text-right text-xs text-slate-500 hidden sm:block">
+                <div>SYSTEM STATUS: <span class="text-emerald-400">ACTIVE</span></div>
+                <div>HOST: localhost:5000</div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Workspace Grid -->
+    <main class="max-w-5xl mx-auto px-4 py-8 flex-grow w-full grid grid-cols-1 lg:grid-cols-3 gap-8">
+        
+        <!-- Left Side: Operations (Compress & Decompress) -->
+        <div class="lg:col-span-2 space-y-8">
+            
+            <!-- UNIVERSAL COMPRESSOR CARD -->
+            <div class="bg-slate-900/40 p-6 rounded-lg border border-slate-800 border-glow">
+                <div class="flex items-center justify-between mb-4 border-b border-slate-800 pb-2">
+                    <h2 class="text-lg font-bold text-emerald-400 flex items-center">
+                        <span class="mr-2">⚡</span> ENCODE & COMPRESS
+                    </h2>
+                    <span class="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Accepts: Any File (PDF, DOCX, TXT)</span>
+                </div>
+                <form id="compressForm" class="space-y-4">
+                    <div class="border-2 border-dashed border-slate-800 hover:border-emerald-500/40 rounded-lg p-6 text-center cursor-pointer transition relative group">
+                        <input type="file" id="compressFile" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" required>
+                        <div class="space-y-2">
+                            <span class="text-3xl text-emerald-500/60 group-hover:text-emerald-400 block transition">📥</span>
+                            <p class="text-sm text-slate-300 font-medium" id="compressFileName">Click or drop any file here</p>
+                            <p class="text-xs text-slate-500">PDF, Word, TXT, images, or raw binaries</p>
+                        </div>
+                    </div>
+                    <div class="flex gap-4">
+                        <button type="button" id="analyzeBtn" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold py-2 px-4 rounded transition text-sm">
+                            Run Structural Analysis
+                        </button>
+                        <button type="submit" id="compressBtn" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-black py-2 px-4 rounded transition text-sm">
+                            Generate Compressed File
+                        </button>
+                    </div>
+                </form>
+
+                <!-- Compression Output Console -->
+                <div id="compressResult" class="mt-6 hidden bg-emerald-950/20 border border-emerald-500/30 p-4 rounded">
+                    <h3 class="text-emerald-400 font-bold mb-1 text-sm flex items-center">
+                        <span class="mr-1">✔</span> ENGINE STATUS: ENCODE_COMPLETE
+                    </h3>
+                    <p class="text-xs text-slate-400 mb-3">Your binary is compiled and ready for download.</p>
+                    <a id="downloadCompressed" href="#" class="inline-flex justify-center items-center w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold py-2 px-4 rounded transition">
+                        Download .huff Archive
+                    </a>
+                </div>
+            </div>
+
+            <!-- DECOMPRESSOR CARD -->
+            <div class="bg-slate-900/40 p-6 rounded-lg border border-slate-800">
+                <div class="flex items-center justify-between mb-4 border-b border-slate-800 pb-2">
+                    <h2 class="text-lg font-bold text-indigo-400 flex items-center">
+                        <span class="mr-2">🔓</span> DECODE & RESTORE
+                    </h2>
+                </div>
+                <form id="decompressForm" class="space-y-4">
+                    <div class="border-2 border-dashed border-slate-800 hover:border-indigo-500/40 rounded-lg p-6 text-center cursor-pointer transition relative group">
+                        <input type="file" id="decompressFile" accept=".huff" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" required>
+                        <div class="space-y-2">
+                            <span class="text-3xl text-indigo-500/60 group-hover:text-indigo-400 block transition">📤</span>
+                            <p class="text-sm text-slate-300 font-medium" id="decompressFileName">Upload your compressed .huff file</p>
+                        </div>
+                    </div>
+                    <button type="submit" id="decompressBtn" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 px-4 rounded transition text-sm">
+                        Decompress File Back to Original
+                    </button>
+                </form>
+
+                <!-- Decompression Output Console -->
+                <div id="decompressResult" class="mt-6 hidden bg-indigo-950/20 border border-indigo-500/30 p-4 rounded">
+                    <h3 class="text-indigo-400 font-bold mb-1 text-sm">✔ DECODE_SUCCESSFUL</h3>
+                    <p class="text-xs text-slate-400 mb-3">The Huffman binary has been unpacked successfully.</p>
+                    <a id="downloadDecompressed" href="#" class="inline-flex justify-center items-center w-full bg-indigo-500 hover:bg-indigo-400 text-white text-sm font-bold py-2 px-4 rounded transition">
+                        Save Restored Document
+                    </a>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Right Side: Live Terminal Codebook & Analytics Panel -->
+        <div class="bg-slate-900/60 p-6 rounded-lg border border-slate-800 flex flex-col justify-between">
+            <div>
+                <h2 class="text-md font-bold text-slate-300 border-b border-slate-800 pb-2 mb-4 flex items-center">
+                    <span class="mr-2 text-emerald-400">📊</span> ANALYTICS CONSOLE
+                </h2>
+                
+                <div class="space-y-4 text-xs">
+                    <div class="bg-slate-950 p-3 rounded border border-slate-800">
+                        <span class="text-slate-500 block mb-1">ORIGINAL SIZE</span>
+                        <span id="statSize" class="text-lg font-bold text-slate-200">0 Bytes</span>
+                    </div>
+                    <div class="bg-slate-950 p-3 rounded border border-slate-800">
+                        <span class="text-slate-500 block mb-1">UNIQUE CHARACTERS / BYTES</span>
+                        <span id="statUnique" class="text-lg font-bold text-slate-200">0</span>
+                    </div>
+
+                    <!-- Scrollable Generated Tree mapping -->
+                    <div>
+                        <span class="text-slate-500 block mb-1">GENERATED HUFFMAN TREE PATHS</span>
+                        <div id="codebookConsole" class="bg-slate-950 p-3 rounded border border-slate-800 h-64 overflow-y-auto font-mono text-[11px] text-emerald-500 space-y-1">
+                            <span class="text-slate-600 italic">No file data loaded. Upload a file and select "Run Structural Analysis" or "Compress" to view tree path codes.</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="text-[10px] text-slate-600 mt-6 pt-4 border-t border-slate-800">
+                LOG: READY_FOR_CONNECTION
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="border-t border-slate-900 bg-slate-950/80 py-4 text-center text-xs text-slate-600 font-mono">
+        <p>[SYS_SECURE] &bull; HUFFMAN TREE COMPRESSOR CLIENT &bull; [PORT_5000]</p>
+    </footer>
+
+    <!-- Integration Scripting -->
+    <script>
+        const API_BASE_URL = 'http://localhost:5000';
+
+        // Update file label changes beautifully on drop/upload
+        document.getElementById('compressFile').addEventListener('change', (e) => {
+            const fileName = e.target.files[0]?.name || "Click or drop any file here";
+            document.getElementById('compressFileName').innerText = fileName;
+        });
+
+        document.getElementById('decompressFile').addEventListener('change', (e) => {
+            const fileName = e.target.files[0]?.name || "Upload your compressed .huff file";
+            document.getElementById('decompressFileName').innerText = fileName;
+        });
+
+        // 1. RUN STRUCTURAL ANALYSIS (Generate stats & codes)
+        document.getElementById('analyzeBtn').addEventListener('click', async () => {
+            const fileInput = document.getElementById('compressFile');
+            if (fileInput.files.length === 0) {
+                alert('Please load a file first.');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+
+            const codebookConsole = document.getElementById('codebookConsole');
+            codebookConsole.innerHTML = '<span class="text-emerald-500 animate-pulse">Running Tree Mapping Algorithms...</span>';
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/analyze`, {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (!response.ok) throw new Error('Analysis run failed');
+                const data = await response.json();
+
+                // Fill stats cards
+                document.getElementById('statSize').innerText = `${data.originalSize.toLocaleString()} Bytes`;
+                document.getElementById('statUnique').innerText = data.uniqueCharacters;
+
+                // Render the generated binary Huffman codes mapping
+                codebookConsole.innerHTML = '';
+                const codes = data.huffmanCodes;
+                if (Object.keys(codes).length === 0) {
+                    codebookConsole.innerHTML = '<span class="text-amber-500">File is blank.</span>';
+                } else {
+                    for (const [char, code] of Object.entries(codes)) {
+                        const div = document.createElement('div');
+                        div.className = "flex justify-between border-b border-slate-900/50 py-0.5";
+                        div.innerHTML = `<span>Symbol: <strong class="text-white">${char}</strong></span> <span>Bitpath: <strong class="text-emerald-400">${code}</strong></span>`;
+                        codebookConsole.appendChild(div);
+                    }
+                }
+            } catch (err) {
+                codebookConsole.innerHTML = `<span class="text-red-500">Analysis Error: ${err.message}</span>`;
+            }
+        });
+
+        // 2. ENCODE & COMPRESS ACTION
+        document.getElementById('compressForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fileInput = document.getElementById('compressFile');
+            if (fileInput.files.length === 0) return;
+
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+
+            const compressBtn = document.getElementById('compressBtn');
+            compressBtn.disabled = true;
+            compressBtn.innerText = 'Compiling Huffman Tree...';
+
+            // Automatically trigger structural analysis simultaneously
+            document.getElementById('analyzeBtn').click();
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/compress`, {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    const errData = await response.json();
+                    throw new Error(errData.details || errData.error || 'Compression pipeline failed');
+                }
+
+                const blob = await response.blob();
+                const downloadUrl = window.URL.createObjectURL(blob);
+                
+                const link = document.getElementById('downloadCompressed');
+                link.href = downloadUrl;
+                link.download = `${fileInput.files[0].name}.huff`;
+                
+                document.getElementById('compressResult').classList.remove('hidden');
+            } catch (error) {
+                alert('Pipeline Error: ' + error.message);
+            } finally {
+                compressBtn.disabled = false;
+                compressBtn.innerText = 'Generate Compressed File';
+            }
+        });
+
+        // 3. DECODE & DECOMPRESS ACTION
+        document.getElementById('decompressForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fileInput = document.getElementById('decompressFile');
+            if (fileInput.files.length === 0) return;
+
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+
+            const decompressBtn = document.getElementById('decompressBtn');
+            decompressBtn.disabled = true;
+            decompressBtn.innerText = 'Decompressing Bits...';
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/decompress`, {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    const errData = await response.json();
+                    throw new Error(errData.details || errData.error || 'Decompression pipeline failed');
+                }
+
+                const blob = await response.blob();
+                const downloadUrl = window.URL.createObjectURL(blob);
+                
+                const link = document.getElementById('downloadDecompressed');
+                link.href = downloadUrl;
+                
+                // Remove the ".huff" extension if it's there
+                let restoredName = fileInput.files[0].name.replace('.huff', '');
+                if (restoredName === fileInput.files[0].name) {
+                    restoredName = "restored_" + restoredName;
+                }
+                link.download = restoredName;
+                
+                document.getElementById('decompressResult').classList.remove('hidden');
+            } catch (error) {
+                alert('Pipeline Error: ' + error.message);
+            } finally {
+                decompressBtn.disabled = false;
+                decompressBtn.innerText = 'Decompress File Back to Original';
+            }
+        });
+    </script>
+</body>
+</html>
