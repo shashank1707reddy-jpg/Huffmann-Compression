@@ -349,6 +349,21 @@
   .freq-bar-track{flex:1; height:6px; background:var(--panel-raised); border-radius:3px; overflow:hidden; min-width:40px;}
   .freq-bar-fill{height:100%; background:var(--cyan-dim); border-radius:3px;}
 
+  /* ---------- Huffman tree section ---------- */
+  /* Reuses the exact same card styling as .codetable-wrap on purpose,
+     so the new section matches the existing look with zero new rules
+     beyond the <pre> block needed to preserve ASCII-art spacing. */
+  #treeBody{
+    margin:0;
+    padding:12px 14px;
+    font-family:var(--mono);
+    font-size:12.5px;
+    line-height:1.5;
+    color:var(--ink);
+    white-space:pre;
+    overflow-x:auto;
+  }
+
   /* ---------- Footer ---------- */
   footer{
     border-top:1px solid var(--panel-line);
@@ -475,6 +490,17 @@
         </table>
       </div>
     </section>
+
+    <!-- HUFFMAN TREE (new section — bottom of the page, below Compress/Decompress) -->
+    <section class="codetable-wrap" id="treeWrap">
+      <div class="codetable-head">
+        <h3>Huffman tree</h3>
+        <div class="sub" id="treeSub">root on left, leaves on right · 0 = left branch, 1 = right branch</div>
+      </div>
+      <div class="table-scroll">
+        <pre id="treeBody"></pre>
+      </div>
+    </section>
   </main>
 
   <footer>
@@ -567,6 +593,7 @@
     document.getElementById('statBits').textContent = stats.payloadBits ? stats.payloadBits.toLocaleString() : '—';
 
     renderCodeTable(stats.huffmanCodes || {}, stats.originalFilename);
+    renderTree(stats.huffmanTree, stats.originalFilename); // new: Huffman tree section
   }
 
   function renderCodeTable(codes, filename){
@@ -598,6 +625,26 @@
         <td>${info.code.length}</td>
       </tr>
     `).join('');
+    wrap.classList.add('show');
+  }
+
+  // ---------- Huffman tree rendering (new) ----------
+  // Simply displays the ASCII-art tree text produced by the existing
+  // display_huffman_tree() function in huffman.c (scraped by the backend
+  // from the same CLI session used to build the code table). No new
+  // tree logic is implemented here — this only renders existing output.
+  function renderTree(treeText, filename){
+    const wrap = document.getElementById('treeWrap');
+    const body = document.getElementById('treeBody');
+    const sub = document.getElementById('treeSub');
+
+    if (!treeText) {
+      wrap.classList.remove('show');
+      return;
+    }
+
+    sub.textContent = `root on left, leaves on right · 0 = left branch, 1 = right branch · ${filename || ''}`;
+    body.textContent = treeText;
     wrap.classList.add('show');
   }
 

@@ -14,6 +14,13 @@ The fix: we "drive" the program by writing the exact sequence of menu
 keystrokes it expects to stdin (via subprocess `input=`), let it run to
 completion, then parse the plain-text report it prints to stdout with
 regular expressions. The C source itself is never touched or rebuilt.
+
+NEW: The compress route now also selects menu option "6" (Display
+Huffman Tree) in the same interactive session used to build the tree,
+so the ASCII-art tree that huffman.c's display_huffman_tree() already
+prints can be scraped and sent back to the frontend alongside the
+existing stats and code table. No new tree logic is introduced here —
+this only captures output the C program was already generating.
 """
 
 import json
@@ -141,6 +148,25 @@ _FREQ_ROW_RE = re.compile(
     re.MULTILINE,
 )
 
+# Matches the ASCII-art tree block printed by handle_display_tree() /
+# display_huffman_tree() in main.c + huffman.c. It sits between the
+# "Left branch = 0, Right branch = 1" legend line and the trailing
+# "Tree depth (approximate): ..." line, e.g.:
+#
+#   Legend: [freq] = internal node,  'X'(freq) = leaf node
+#   The tree is displayed sideways (root on left, leaves on right).
+#   Left branch = 0,  Right branch = 1
+#
+#   +-- [12]
+#       +-- 'a'(5)
+#       +-- 'b'(7)
+#
+#   Tree depth (approximate): based on unique characters = 2
+_TREE_BLOCK_RE = re.compile(
+    r"Left branch = 0,\s*Right branch = 1\s*\n\n(.*?)\n\n\s*Tree depth",
+    re.DOTALL,
+)
+
 
 def parse_compression_stats(text):
     return {
@@ -175,6 +201,17 @@ def parse_huffman_codes(text):
     unique = _int(r"Unique characters:\s*(\d+)", text, default=len(codes))
     avg_len = _float(r"Average code length\s*:\s*([\d.]+)", text)
     return codes, unique, avg_len
+
+
+def parse_huffman_tree(text):
+    """Extract the raw ASCII-art Huffman tree printed by the existing
+    display_huffman_tree() function (huffman.c), as surfaced through
+    menu option 6 in main.c. Returns None if the tree block wasn't
+    found in the CLI output (e.g. tree menu step wasn't run)."""
+    m = _TREE_BLOCK_RE.search(text)
+    if not m:
+        return None
+    return m.group(1).rstrip("\n") or None
 
 
 def parse_file_analysis(text):
@@ -306,11 +343,13 @@ def compress():
         dst_path = os.path.join(tmp_dir, "output.huf")
 
         try:
-            # 2 = Compress File, then 5 = Display Huffman Codes (same
-            # session, so it reuses the tree we just built) so we can
-            # return the code table alongside the download in one call.
+            # 2 = Compress File, 5 = Display Huffman Codes, 6 = Display
+            # Huffman Tree — all in the SAME session, so every step reuses
+            # the tree we just built instead of rebuilding anything. This
+            # lets us return the code table AND the tree alongside the
+            # download in one call.
             stdout, stderr, _code = run_huffman(
-                ["", "2", src_path, dst_path, "", "5", ""]
+                ["", "2", src_path, dst_path, "", "5", "", "6", ""]
             )
         except RuntimeError as exc:
             return _error_response(tmp_dir, str(exc), 503)
@@ -329,11 +368,13 @@ def compress():
 
         stats = parse_compression_stats(stdout)
         codes, unique_chars, avg_len = parse_huffman_codes(stdout)
+        tree_text = parse_huffman_tree(stdout)
         stats.update(
             {
                 "uniqueCharacters": unique_chars,
                 "averageCodeLength": avg_len,
                 "huffmanCodes": codes,
+                "huffmanTree": tree_text,
                 "originalFilename": file.filename,
             }
         )
