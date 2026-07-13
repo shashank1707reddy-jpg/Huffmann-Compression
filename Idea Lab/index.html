@@ -1,297 +1,739 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Huffman Terminal Interface</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <style>
-        .glow-green { text-shadow: 0 0 10px rgba(16, 185, 129, 0.5); }
-        .border-glow { box-shadow: 0 0 15px rgba(16, 185, 129, 0.15); }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Huffman — Lossless Compression Engine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --void:#08090b;
+    --panel:#111418;
+    --panel-raised:#161b21;
+    --panel-line:#22282f;
+    --ink:#e9e7df;
+    --ink-dim:#8b93a1;
+    --ink-faint:#565f6c;
+    --amber:#ffb000;
+    --amber-dim:#8a6110;
+    --cyan:#5eead4;
+    --cyan-dim:#2b7a6d;
+    --danger:#ff6b6b;
+    --success:#7ee787;
+    --mono:'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+    --sans:'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --radius:10px;
+  }
+
+  *{box-sizing:border-box;}
+  html{-webkit-font-smoothing:antialiased;}
+  body{
+    margin:0;
+    min-height:100vh;
+    background:
+      radial-gradient(ellipse 900px 500px at 15% -10%, rgba(255,176,0,0.07), transparent 60%),
+      radial-gradient(ellipse 700px 500px at 100% 0%, rgba(94,234,212,0.06), transparent 55%),
+      var(--void);
+    color:var(--ink);
+    font-family:var(--sans);
+    display:flex;
+    flex-direction:column;
+  }
+
+  a{color:inherit;}
+
+  /* ---------- Header ---------- */
+  header{
+    border-bottom:1px solid var(--panel-line);
+    background:rgba(17,20,24,0.7);
+    backdrop-filter:blur(10px);
+    position:sticky;
+    top:0;
+    z-index:20;
+  }
+  .header-inner{
+    max-width:1180px;
+    margin:0 auto;
+    padding:18px 24px 0;
+  }
+  .header-row{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:16px;
+    flex-wrap:wrap;
+  }
+  .brand{
+    display:flex;
+    align-items:center;
+    gap:11px;
+  }
+  .brand-mark{
+    width:34px;height:34px;
+    border-radius:8px;
+    background:linear-gradient(155deg, var(--amber), #c97b00);
+    display:flex;align-items:center;justify-content:center;
+    font-family:var(--mono);font-weight:700;font-size:15px;color:#161200;
+    flex:none;
+  }
+  .brand h1{
+    font-family:var(--mono);
+    font-size:16px;
+    font-weight:600;
+    margin:0;
+    letter-spacing:0.02em;
+  }
+  .brand p{
+    margin:1px 0 0;
+    font-size:12px;
+    color:var(--ink-dim);
+  }
+  .status-pill{
+    display:flex;align-items:center;gap:7px;
+    font-family:var(--mono);font-size:11.5px;
+    padding:6px 12px;border-radius:100px;
+    border:1px solid var(--panel-line);
+    background:var(--panel);
+    color:var(--ink-dim);
+    white-space:nowrap;
+  }
+  .status-dot{width:7px;height:7px;border-radius:50%;background:var(--ink-faint);flex:none;}
+  .status-pill.ok .status-dot{background:var(--success);box-shadow:0 0 8px var(--success);}
+  .status-pill.bad .status-dot{background:var(--danger);box-shadow:0 0 8px var(--danger);}
+  .status-pill.ok{color:#b7f5c2;}
+  .status-pill.bad{color:#ffc4c4;}
+
+  /* Bitstream signature ribbon */
+  .ribbon{
+    margin-top:16px;
+    height:30px;
+    overflow:hidden;
+    border-top:1px solid var(--panel-line);
+    border-bottom:1px solid var(--panel-line);
+    position:relative;
+    background:#0c0f12;
+  }
+  .ribbon::before, .ribbon::after{
+    content:"";position:absolute;top:0;bottom:0;width:60px;z-index:2;pointer-events:none;
+  }
+  .ribbon::before{left:0;background:linear-gradient(90deg, var(--void), transparent);}
+  .ribbon::after{right:0;background:linear-gradient(-90deg, var(--void), transparent);}
+  .ribbon-track{
+    display:flex;
+    gap:0;
+    white-space:nowrap;
+    font-family:var(--mono);
+    font-size:12px;
+    line-height:30px;
+    color:var(--amber-dim);
+    animation:scroll-bits 34s linear infinite;
+    will-change:transform;
+  }
+  .ribbon-track span{padding:0 2px;}
+  .ribbon-track span.on{color:var(--amber);}
+  @keyframes scroll-bits{
+    from{transform:translateX(0);}
+    to{transform:translateX(-50%);}
+  }
+  @media (prefers-reduced-motion: reduce){
+    .ribbon-track{animation:none;}
+  }
+
+  /* ---------- Layout ---------- */
+  main{
+    max-width:1180px;
+    margin:0 auto;
+    padding:36px 24px 60px;
+    width:100%;
+    flex:1;
+  }
+
+  .hero{margin-bottom:30px;}
+  .hero .eyebrow{
+    font-family:var(--mono);
+    font-size:11.5px;
+    letter-spacing:0.12em;
+    text-transform:uppercase;
+    color:var(--cyan);
+    margin:0 0 10px;
+  }
+  .hero h2{
+    font-size:clamp(24px, 3.4vw, 34px);
+    line-height:1.2;
+    margin:0 0 10px;
+    font-weight:800;
+    max-width:640px;
+    letter-spacing:-0.01em;
+  }
+  .hero p{
+    color:var(--ink-dim);
+    max-width:560px;
+    line-height:1.55;
+    margin:0;
+    font-size:14.5px;
+  }
+
+  .panels{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:20px;
+    margin-bottom:28px;
+  }
+  @media (max-width: 860px){
+    .panels{grid-template-columns:1fr;}
+  }
+
+  .panel{
+    background:var(--panel);
+    border:1px solid var(--panel-line);
+    border-radius:var(--radius);
+    padding:22px;
+    display:flex;
+    flex-direction:column;
+  }
+  .panel-head{
+    display:flex;align-items:center;justify-content:space-between;
+    margin-bottom:16px;
+  }
+  .panel-title{
+    display:flex;align-items:center;gap:9px;
+    font-family:var(--mono);font-weight:600;font-size:14px;
+  }
+  .panel-title .dot{width:8px;height:8px;border-radius:50%;}
+  .panel.compress .panel-title .dot{background:var(--amber);box-shadow:0 0 8px rgba(255,176,0,0.6);}
+  .panel.decompress .panel-title .dot{background:var(--cyan);box-shadow:0 0 8px rgba(94,234,212,0.6);}
+  .panel-note{font-size:11.5px;color:var(--ink-faint);font-family:var(--mono);}
+
+  .dropzone{
+    border:1.5px dashed var(--panel-line);
+    border-radius:var(--radius);
+    padding:26px 16px;
+    text-align:center;
+    cursor:pointer;
+    position:relative;
+    transition:border-color .15s ease, background .15s ease;
+    background:var(--panel-raised);
+  }
+  .dropzone:hover{border-color:var(--ink-faint);}
+  .panel.compress .dropzone.drag{border-color:var(--amber); background:rgba(255,176,0,0.06);}
+  .panel.decompress .dropzone.drag{border-color:var(--cyan); background:rgba(94,234,212,0.06);}
+  .dropzone input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;}
+  .dropzone .icon{font-size:22px;display:block;margin-bottom:8px;opacity:0.8;}
+  .dropzone .fname{font-size:13.5px;font-weight:600;word-break:break-all;}
+  .dropzone .fhint{font-size:11.5px;color:var(--ink-faint);margin-top:4px;}
+
+  .btn{
+    margin-top:14px;
+    width:100%;
+    border:none;
+    border-radius:8px;
+    padding:11px 16px;
+    font-family:var(--sans);
+    font-weight:700;
+    font-size:13.5px;
+    cursor:pointer;
+    display:flex;align-items:center;justify-content:center;gap:8px;
+    transition:filter .15s ease, transform .05s ease;
+  }
+  .btn:active{transform:scale(0.99);}
+  .btn:disabled{opacity:0.5;cursor:not-allowed;}
+  .btn-amber{background:var(--amber);color:#171200;}
+  .btn-cyan{background:var(--cyan);color:#04211c;}
+  .btn:not(:disabled):hover{filter:brightness(1.08);}
+
+  .progress-wrap{
+    margin-top:14px;
+    height:6px;
+    border-radius:4px;
+    background:var(--panel-line);
+    overflow:hidden;
+    display:none;
+  }
+  .progress-wrap.show{display:block;}
+  .progress-bar{
+    height:100%;width:0%;
+    background:linear-gradient(90deg, var(--amber), var(--cyan));
+    animation:indeterminate 1.1s ease-in-out infinite;
+    border-radius:4px;
+  }
+  @keyframes indeterminate{
+    0%{width:12%; margin-left:0%;}
+    50%{width:55%; margin-left:30%;}
+    100%{width:12%; margin-left:88%;}
+  }
+
+  .msg{
+    margin-top:12px;
+    font-size:12.5px;
+    padding:10px 12px;
+    border-radius:8px;
+    line-height:1.5;
+    display:none;
+  }
+  .msg.show{display:block;}
+  .msg.error{background:rgba(255,107,107,0.1); color:#ffb4b4; border:1px solid rgba(255,107,107,0.25);}
+  .msg.success{background:rgba(126,231,135,0.08); color:#bdf0c4; border:1px solid rgba(126,231,135,0.22);}
+  .msg strong{display:block;font-family:var(--mono);font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;margin-bottom:3px;}
+
+  /* ---------- Results ---------- */
+  .results{
+    background:var(--panel);
+    border:1px solid var(--panel-line);
+    border-radius:var(--radius);
+    padding:22px;
+    margin-bottom:20px;
+    display:none;
+  }
+  .results.show{display:block;}
+  .results h3{
+    font-family:var(--mono); font-size:13px; font-weight:600;
+    margin:0 0 18px; color:var(--ink-dim); text-transform:uppercase; letter-spacing:.06em;
+  }
+
+  .squeeze{margin-bottom:22px;}
+  .squeeze-row{display:flex; align-items:center; gap:12px; margin-bottom:9px;}
+  .squeeze-label{width:90px; flex:none; font-family:var(--mono); font-size:11.5px; color:var(--ink-dim);}
+  .squeeze-track{flex:1; height:20px; background:var(--panel-raised); border-radius:5px; overflow:hidden;}
+  .squeeze-fill{height:100%; width:0%; border-radius:5px; transition:width .7s cubic-bezier(.2,.8,.2,1);}
+  .squeeze-fill.orig{background:var(--ink-faint);}
+  .squeeze-fill.comp{background:linear-gradient(90deg, var(--amber), #ffd166);}
+  .squeeze-bytes{width:110px; flex:none; text-align:right; font-family:var(--mono); font-size:12px; color:var(--ink-dim);}
+
+  .stat-grid{
+    display:grid;
+    grid-template-columns:repeat(auto-fit, minmax(120px, 1fr));
+    gap:12px;
+  }
+  .stat-chip{
+    background:var(--panel-raised);
+    border:1px solid var(--panel-line);
+    border-radius:8px;
+    padding:12px 14px;
+  }
+  .stat-chip .v{font-family:var(--mono); font-size:19px; font-weight:600;}
+  .stat-chip .k{font-size:11px; color:var(--ink-faint); margin-top:2px; text-transform:uppercase; letter-spacing:.04em;}
+  .stat-chip.accent .v{color:var(--amber);}
+
+  /* ---------- Code table ---------- */
+  .codetable-wrap{
+    background:var(--panel);
+    border:1px solid var(--panel-line);
+    border-radius:var(--radius);
+    padding:22px;
+    display:none;
+  }
+  .codetable-wrap.show{display:block;}
+  .codetable-head{
+    display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
+    margin-bottom:14px;
+  }
+  .codetable-head h3{
+    font-family:var(--mono); font-size:13px; font-weight:600;
+    margin:0; color:var(--ink-dim); text-transform:uppercase; letter-spacing:.06em;
+  }
+  .codetable-head .sub{font-size:11.5px; color:var(--ink-faint); font-family:var(--mono);}
+  .table-scroll{max-height:340px; overflow-y:auto; border:1px solid var(--panel-line); border-radius:8px;}
+  table{width:100%; border-collapse:collapse; font-family:var(--mono); font-size:12.5px;}
+  thead th{
+    position:sticky; top:0; background:var(--panel-raised);
+    text-align:left; padding:9px 12px; color:var(--ink-dim); font-weight:600;
+    border-bottom:1px solid var(--panel-line); font-size:11px; text-transform:uppercase; letter-spacing:.04em;
+  }
+  tbody td{padding:7px 12px; border-bottom:1px solid rgba(34,40,47,0.6); vertical-align:middle;}
+  tbody tr:hover{background:rgba(255,255,255,0.02);}
+  .sym{color:var(--ink); font-weight:600;}
+  .code-bits{color:var(--amber); letter-spacing:0.06em;}
+  .freq-bar-wrap{display:flex; align-items:center; gap:8px;}
+  .freq-bar-track{flex:1; height:6px; background:var(--panel-raised); border-radius:3px; overflow:hidden; min-width:40px;}
+  .freq-bar-fill{height:100%; background:var(--cyan-dim); border-radius:3px;}
+
+  /* ---------- Footer ---------- */
+  footer{
+    border-top:1px solid var(--panel-line);
+    padding:16px 24px;
+    text-align:center;
+    font-family:var(--mono);
+    font-size:11px;
+    color:var(--ink-faint);
+  }
+
+  ::-webkit-scrollbar{width:9px;height:9px;}
+  ::-webkit-scrollbar-track{background:transparent;}
+  ::-webkit-scrollbar-thumb{background:var(--panel-line); border-radius:5px;}
+
+  :focus-visible{outline:2px solid var(--cyan); outline-offset:2px;}
+</style>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col justify-between font-mono">
+<body>
 
-    <!-- Glowing Cyber Header -->
-    <header class="border-b border-emerald-500/30 bg-slate-900/50 backdrop-blur py-6">
-        <div class="max-w-5xl mx-auto px-4 flex items-center justify-between">
-            <div>
-                <h1 class="text-2xl font-black tracking-widest text-emerald-400 glow-green flex items-center">
-                    <span class="animate-pulse mr-2">●</span> HUFFMAN_CODER_v2.0
-                </h1>
-                <p class="text-xs text-slate-400 mt-1">Multi-format file compressor & binary analysis console.</p>
-            </div>
-            <div class="text-right text-xs text-slate-500 hidden sm:block">
-                <div>SYSTEM STATUS: <span class="text-emerald-400">ACTIVE</span></div>
-                <div>HOST: localhost:5000</div>
-            </div>
+  <header>
+    <div class="header-inner">
+      <div class="header-row">
+        <div class="brand">
+          <div class="brand-mark">01</div>
+          <div>
+            <h1>Huffman Compression Engine</h1>
+            <p>Lossless byte-level compression, driven by a C encoder core</p>
+          </div>
         </div>
-    </header>
+        <div id="statusPill" class="status-pill">
+          <span class="status-dot"></span>
+          <span id="statusText">Checking engine…</span>
+        </div>
+      </div>
+      <div class="ribbon"><div class="ribbon-track" id="ribbonTrack"></div></div>
+    </div>
+  </header>
 
-    <!-- Main Workspace Grid -->
-    <main class="max-w-5xl mx-auto px-4 py-8 flex-grow w-full grid grid-cols-1 lg:grid-cols-3 gap-8">
-        
-        <!-- Left Side: Operations (Compress & Decompress) -->
-        <div class="lg:col-span-2 space-y-8">
-            
-            <!-- UNIVERSAL COMPRESSOR CARD -->
-            <div class="bg-slate-900/40 p-6 rounded-lg border border-slate-800 border-glow">
-                <div class="flex items-center justify-between mb-4 border-b border-slate-800 pb-2">
-                    <h2 class="text-lg font-bold text-emerald-400 flex items-center">
-                        <span class="mr-2">⚡</span> ENCODE & COMPRESS
-                    </h2>
-                    <span class="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Accepts: Any File (PDF, DOCX, TXT)</span>
-                </div>
-                <form id="compressForm" class="space-y-4">
-                    <div class="border-2 border-dashed border-slate-800 hover:border-emerald-500/40 rounded-lg p-6 text-center cursor-pointer transition relative group">
-                        <input type="file" id="compressFile" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" required>
-                        <div class="space-y-2">
-                            <span class="text-3xl text-emerald-500/60 group-hover:text-emerald-400 block transition">📥</span>
-                            <p class="text-sm text-slate-300 font-medium" id="compressFileName">Click or drop any file here</p>
-                            <p class="text-xs text-slate-500">PDF, Word, TXT, images, or raw binaries</p>
-                        </div>
-                    </div>
-                    <div class="flex gap-4">
-                        <button type="button" id="analyzeBtn" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold py-2 px-4 rounded transition text-sm">
-                            Run Structural Analysis
-                        </button>
-                        <button type="submit" id="compressBtn" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-black py-2 px-4 rounded transition text-sm">
-                            Generate Compressed File
-                        </button>
-                    </div>
-                </form>
+  <main>
+    <div class="hero">
+      <p class="eyebrow">Entropy coding, made visible</p>
+      <h2>Compress any file down to its true information content.</h2>
+      <p>Upload a file to build a Huffman tree from its byte frequencies and pack it into a shorter bitstream — then reverse the process exactly, bit for bit. Every run below hits the real compression engine, not a simulation.</p>
+    </div>
 
-                <!-- Compression Output Console -->
-                <div id="compressResult" class="mt-6 hidden bg-emerald-950/20 border border-emerald-500/30 p-4 rounded">
-                    <h3 class="text-emerald-400 font-bold mb-1 text-sm flex items-center">
-                        <span class="mr-1">✔</span> ENGINE STATUS: ENCODE_COMPLETE
-                    </h3>
-                    <p class="text-xs text-slate-400 mb-3">Your binary is compiled and ready for download.</p>
-                    <a id="downloadCompressed" href="#" class="inline-flex justify-center items-center w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-bold py-2 px-4 rounded transition">
-                        Download .huff Archive
-                    </a>
-                </div>
-            </div>
+    <div class="panels">
 
-            <!-- DECOMPRESSOR CARD -->
-            <div class="bg-slate-900/40 p-6 rounded-lg border border-slate-800">
-                <div class="flex items-center justify-between mb-4 border-b border-slate-800 pb-2">
-                    <h2 class="text-lg font-bold text-indigo-400 flex items-center">
-                        <span class="mr-2">🔓</span> DECODE & RESTORE
-                    </h2>
-                </div>
-                <form id="decompressForm" class="space-y-4">
-                    <div class="border-2 border-dashed border-slate-800 hover:border-indigo-500/40 rounded-lg p-6 text-center cursor-pointer transition relative group">
-                        <input type="file" id="decompressFile" accept=".huff" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" required>
-                        <div class="space-y-2">
-                            <span class="text-3xl text-indigo-500/60 group-hover:text-indigo-400 block transition">📤</span>
-                            <p class="text-sm text-slate-300 font-medium" id="decompressFileName">Upload your compressed .huff file</p>
-                        </div>
-                    </div>
-                    <button type="submit" id="decompressBtn" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 px-4 rounded transition text-sm">
-                        Decompress File Back to Original
-                    </button>
-                </form>
-
-                <!-- Decompression Output Console -->
-                <div id="decompressResult" class="mt-6 hidden bg-indigo-950/20 border border-indigo-500/30 p-4 rounded">
-                    <h3 class="text-indigo-400 font-bold mb-1 text-sm">✔ DECODE_SUCCESSFUL</h3>
-                    <p class="text-xs text-slate-400 mb-3">The Huffman binary has been unpacked successfully.</p>
-                    <a id="downloadDecompressed" href="#" class="inline-flex justify-center items-center w-full bg-indigo-500 hover:bg-indigo-400 text-white text-sm font-bold py-2 px-4 rounded transition">
-                        Save Restored Document
-                    </a>
-                </div>
-            </div>
-
+      <!-- COMPRESS -->
+      <section class="panel compress">
+        <div class="panel-head">
+          <div class="panel-title"><span class="dot"></span> Compress</div>
+          <div class="panel-note">any file type</div>
         </div>
 
-        <!-- Right Side: Live Terminal Codebook & Analytics Panel -->
-        <div class="bg-slate-900/60 p-6 rounded-lg border border-slate-800 flex flex-col justify-between">
-            <div>
-                <h2 class="text-md font-bold text-slate-300 border-b border-slate-800 pb-2 mb-4 flex items-center">
-                    <span class="mr-2 text-emerald-400">📊</span> ANALYTICS CONSOLE
-                </h2>
-                
-                <div class="space-y-4 text-xs">
-                    <div class="bg-slate-950 p-3 rounded border border-slate-800">
-                        <span class="text-slate-500 block mb-1">ORIGINAL SIZE</span>
-                        <span id="statSize" class="text-lg font-bold text-slate-200">0 Bytes</span>
-                    </div>
-                    <div class="bg-slate-950 p-3 rounded border border-slate-800">
-                        <span class="text-slate-500 block mb-1">UNIQUE CHARACTERS / BYTES</span>
-                        <span id="statUnique" class="text-lg font-bold text-slate-200">0</span>
-                    </div>
+        <label class="dropzone" id="compressDrop">
+          <input type="file" id="compressFile" />
+          <span class="icon">↧</span>
+          <div class="fname" id="compressFileName">Drop a file, or click to browse</div>
+          <div class="fhint">Text, images, PDFs — anything works</div>
+        </label>
 
-                    <!-- Scrollable Generated Tree mapping -->
-                    <div>
-                        <span class="text-slate-500 block mb-1">GENERATED HUFFMAN TREE PATHS</span>
-                        <div id="codebookConsole" class="bg-slate-950 p-3 rounded border border-slate-800 h-64 overflow-y-auto font-mono text-[11px] text-emerald-500 space-y-1">
-                            <span class="text-slate-600 italic">No file data loaded. Upload a file and select "Run Structural Analysis" or "Compress" to view tree path codes.</span>
-                        </div>
-                    </div>
-                </div>
-            </div>
+        <button class="btn btn-amber" id="compressBtn" disabled>Compress &amp; Download</button>
+        <div class="progress-wrap" id="compressProgress"><div class="progress-bar"></div></div>
+        <div class="msg" id="compressMsg"></div>
+      </section>
 
-            <div class="text-[10px] text-slate-600 mt-6 pt-4 border-t border-slate-800">
-                LOG: READY_FOR_CONNECTION
-            </div>
+      <!-- DECOMPRESS -->
+      <section class="panel decompress">
+        <div class="panel-head">
+          <div class="panel-title"><span class="dot"></span> Decompress</div>
+          <div class="panel-note">.huf files</div>
         </div>
 
-    </main>
+        <label class="dropzone" id="decompressDrop">
+          <input type="file" id="decompressFile" accept=".huf" />
+          <span class="icon">↥</span>
+          <div class="fname" id="decompressFileName">Drop a .huf file, or click to browse</div>
+          <div class="fhint">Restores the exact original bytes</div>
+        </label>
 
-    <!-- Footer -->
-    <footer class="border-t border-slate-900 bg-slate-950/80 py-4 text-center text-xs text-slate-600 font-mono">
-        <p>[SYS_SECURE] &bull; HUFFMAN TREE COMPRESSOR CLIENT &bull; [PORT_5000]</p>
-    </footer>
+        <button class="btn btn-cyan" id="decompressBtn" disabled>Decompress &amp; Download</button>
+        <div class="progress-wrap" id="decompressProgress"><div class="progress-bar"></div></div>
+        <div class="msg" id="decompressMsg"></div>
+      </section>
 
-    <!-- Integration Scripting -->
-    <script>
-        const API_BASE_URL = 'http://localhost:5000';
+    </div>
 
-        // Update file label changes beautifully on drop/upload
-        document.getElementById('compressFile').addEventListener('change', (e) => {
-            const fileName = e.target.files[0]?.name || "Click or drop any file here";
-            document.getElementById('compressFileName').innerText = fileName;
-        });
+    <!-- RESULTS -->
+    <section class="results" id="results">
+      <h3>Compression result</h3>
+      <div class="squeeze" id="squeeze">
+        <div class="squeeze-row">
+          <div class="squeeze-label">Original</div>
+          <div class="squeeze-track"><div class="squeeze-fill orig" id="origBar"></div></div>
+          <div class="squeeze-bytes" id="origBytes">—</div>
+        </div>
+        <div class="squeeze-row">
+          <div class="squeeze-label">Compressed</div>
+          <div class="squeeze-track"><div class="squeeze-fill comp" id="compBar"></div></div>
+          <div class="squeeze-bytes" id="compBytes">—</div>
+        </div>
+      </div>
+      <div class="stat-grid">
+        <div class="stat-chip accent"><div class="v" id="statRatio">—</div><div class="k">Compression ratio</div></div>
+        <div class="stat-chip accent"><div class="v" id="statSaving">—</div><div class="k">Space saved</div></div>
+        <div class="stat-chip"><div class="v" id="statUnique">—</div><div class="k">Unique bytes</div></div>
+        <div class="stat-chip"><div class="v" id="statAvgLen">—</div><div class="k">Avg bits / char</div></div>
+        <div class="stat-chip"><div class="v" id="statBits">—</div><div class="k">Payload bits</div></div>
+      </div>
+    </section>
 
-        document.getElementById('decompressFile').addEventListener('change', (e) => {
-            const fileName = e.target.files[0]?.name || "Upload your compressed .huff file";
-            document.getElementById('decompressFileName').innerText = fileName;
-        });
+    <!-- CODE TABLE -->
+    <section class="codetable-wrap" id="codetableWrap">
+      <div class="codetable-head">
+        <h3>Huffman code table</h3>
+        <div class="sub" id="codetableSub"></div>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>Symbol</th><th>ASCII</th><th>Frequency</th><th>Code</th><th>Bits</th></tr>
+          </thead>
+          <tbody id="codetableBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
 
-        // 1. RUN STRUCTURAL ANALYSIS (Generate stats & codes)
-        document.getElementById('analyzeBtn').addEventListener('click', async () => {
-            const fileInput = document.getElementById('compressFile');
-            if (fileInput.files.length === 0) {
-                alert('Please load a file first.');
-                return;
-            }
+  <footer>
+    huffman engine · flask backend · c encoder core · built for demonstration
+  </footer>
 
-            const formData = new FormData();
-            formData.append('file', fileInput.files[0]);
+<script>
+  const API_BASE = ''; // same-origin — index.html is served by this Flask app
 
-            const codebookConsole = document.getElementById('codebookConsole');
-            codebookConsole.innerHTML = '<span class="text-emerald-500 animate-pulse">Running Tree Mapping Algorithms...</span>';
+  // ---------- Bitstream ribbon (signature element) ----------
+  (function buildRibbon(){
+    const track = document.getElementById('ribbonTrack');
+    let bits = '';
+    for (let i = 0; i < 400; i++) {
+      const on = Math.random() > 0.62;
+      bits += `<span class="${on ? 'on' : ''}">${on ? '1' : '0'}</span>`;
+    }
+    track.innerHTML = bits + bits; // duplicate for seamless loop
+  })();
 
-            try {
-                const response = await fetch(`${API_BASE_URL}/analyze`, {
-                    method: 'POST',
-                    body: formData
-                });
+  // ---------- Health check ----------
+  async function checkHealth(){
+    const pill = document.getElementById('statusPill');
+    const text = document.getElementById('statusText');
+    try {
+      const res = await fetch(`${API_BASE}/api/health`);
+      const data = await res.json();
+      if (data.executableFound) {
+        pill.className = 'status-pill ok';
+        text.textContent = 'Engine ready';
+      } else {
+        pill.className = 'status-pill bad';
+        text.textContent = 'Engine not built — run `make`';
+      }
+    } catch (e) {
+      pill.className = 'status-pill bad';
+      text.textContent = 'Backend unreachable';
+    }
+  }
+  checkHealth();
 
-                if (!response.ok) throw new Error('Analysis run failed');
-                const data = await response.json();
+  // ---------- Helpers ----------
+  function formatBytes(n){
+    if (n === undefined || n === null || isNaN(n)) return '—';
+    if (n < 1024) return `${n} B`;
+    if (n < 1024*1024) return `${(n/1024).toFixed(1)} KB`;
+    return `${(n/1024/1024).toFixed(2)} MB`;
+  }
 
-                // Fill stats cards
-                document.getElementById('statSize').innerText = `${data.originalSize.toLocaleString()} Bytes`;
-                document.getElementById('statUnique').innerText = data.uniqueCharacters;
+  function showMsg(el, type, title, body){
+    el.className = `msg show ${type}`;
+    el.innerHTML = `<strong>${title}</strong>${body || ''}`;
+  }
+  function clearMsg(el){
+    el.className = 'msg';
+    el.innerHTML = '';
+  }
 
-                // Render the generated binary Huffman codes mapping
-                codebookConsole.innerHTML = '';
-                const codes = data.huffmanCodes;
-                if (Object.keys(codes).length === 0) {
-                    codebookConsole.innerHTML = '<span class="text-amber-500">File is blank.</span>';
-                } else {
-                    for (const [char, code] of Object.entries(codes)) {
-                        const div = document.createElement('div');
-                        div.className = "flex justify-between border-b border-slate-900/50 py-0.5";
-                        div.innerHTML = `<span>Symbol: <strong class="text-white">${char}</strong></span> <span>Bitpath: <strong class="text-emerald-400">${code}</strong></span>`;
-                        codebookConsole.appendChild(div);
-                    }
-                }
-            } catch (err) {
-                codebookConsole.innerHTML = `<span class="text-red-500">Analysis Error: ${err.message}</span>`;
-            }
-        });
+  function triggerDownload(blob, filename){
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => window.URL.revokeObjectURL(url), 4000);
+  }
 
-        // 2. ENCODE & COMPRESS ACTION
-        document.getElementById('compressForm').addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const fileInput = document.getElementById('compressFile');
-            if (fileInput.files.length === 0) return;
+  function renderResults(stats){
+    const results = document.getElementById('results');
+    results.classList.add('show');
 
-            const formData = new FormData();
-            formData.append('file', fileInput.files[0]);
+    const orig = stats.originalBytes || 0;
+    const comp = stats.compressedBytes || 0;
+    const maxV = Math.max(orig, comp, 1);
 
-            const compressBtn = document.getElementById('compressBtn');
-            compressBtn.disabled = true;
-            compressBtn.innerText = 'Compiling Huffman Tree...';
+    document.getElementById('origBytes').textContent = formatBytes(orig);
+    document.getElementById('compBytes').textContent = formatBytes(comp);
+    // animate on next frame so the CSS transition actually plays
+    requestAnimationFrame(() => {
+      document.getElementById('origBar').style.width = `${(orig / maxV) * 100}%`;
+      document.getElementById('compBar').style.width = `${(comp / maxV) * 100}%`;
+    });
 
-            // Automatically trigger structural analysis simultaneously
-            document.getElementById('analyzeBtn').click();
+    document.getElementById('statRatio').textContent = stats.compressionRatio ? `${stats.compressionRatio.toFixed(2)} : 1` : '—';
+    document.getElementById('statSaving').textContent = stats.spaceSaving !== undefined ? `${stats.spaceSaving.toFixed(1)}%` : '—';
+    document.getElementById('statUnique').textContent = stats.uniqueCharacters ?? '—';
+    document.getElementById('statAvgLen').textContent = stats.averageCodeLength ? stats.averageCodeLength.toFixed(3) : '—';
+    document.getElementById('statBits').textContent = stats.payloadBits ? stats.payloadBits.toLocaleString() : '—';
 
-            try {
-                const response = await fetch(`${API_BASE_URL}/compress`, {
-                    method: 'POST',
-                    body: formData
-                });
+    renderCodeTable(stats.huffmanCodes || {}, stats.originalFilename);
+  }
 
-                if (!response.ok) {
-                    const errData = await response.json();
-                    throw new Error(errData.details || errData.error || 'Compression pipeline failed');
-                }
+  function renderCodeTable(codes, filename){
+    const wrap = document.getElementById('codetableWrap');
+    const body = document.getElementById('codetableBody');
+    const sub = document.getElementById('codetableSub');
+    const entries = Object.entries(codes);
 
-                const blob = await response.blob();
-                const downloadUrl = window.URL.createObjectURL(blob);
-                
-                const link = document.getElementById('downloadCompressed');
-                link.href = downloadUrl;
-                link.download = `${fileInput.files[0].name}.huff`;
-                
-                document.getElementById('compressResult').classList.remove('hidden');
-            } catch (error) {
-                alert('Pipeline Error: ' + error.message);
-            } finally {
-                compressBtn.disabled = false;
-                compressBtn.innerText = 'Generate Compressed File';
-            }
-        });
+    if (entries.length === 0) {
+      wrap.classList.remove('show');
+      return;
+    }
 
-        // 3. DECODE & DECOMPRESS ACTION
-        document.getElementById('decompressForm').addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const fileInput = document.getElementById('decompressFile');
-            if (fileInput.files.length === 0) return;
+    entries.sort((a, b) => b[1].frequency - a[1].frequency);
+    const maxFreq = Math.max(...entries.map(([, v]) => v.frequency), 1);
 
-            const formData = new FormData();
-            formData.append('file', fileInput.files[0]);
+    sub.textContent = `${entries.length} unique symbols · ${filename || ''}`;
+    body.innerHTML = entries.map(([symbol, info]) => `
+      <tr>
+        <td class="sym">${escapeHtml(symbol)}</td>
+        <td>${info.ascii}</td>
+        <td>
+          <div class="freq-bar-wrap">
+            <div class="freq-bar-track"><div class="freq-bar-fill" style="width:${(info.frequency / maxFreq) * 100}%"></div></div>
+            <span>${info.frequency}</span>
+          </div>
+        </td>
+        <td class="code-bits">${info.code}</td>
+        <td>${info.code.length}</td>
+      </tr>
+    `).join('');
+    wrap.classList.add('show');
+  }
 
-            const decompressBtn = document.getElementById('decompressBtn');
-            decompressBtn.disabled = true;
-            decompressBtn.innerText = 'Decompressing Bits...';
+  function escapeHtml(str){
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+  }
 
-            try {
-                const response = await fetch(`${API_BASE_URL}/decompress`, {
-                    method: 'POST',
-                    body: formData
-                });
+  function parseStatsHeader(response){
+    const raw = response.headers.get('X-Stats');
+    if (!raw) return null;
+    try { return JSON.parse(raw); } catch (e) { return null; }
+  }
 
-                if (!response.ok) {
-                    const errData = await response.json();
-                    throw new Error(errData.details || errData.error || 'Decompression pipeline failed');
-                }
+  async function readErrorMessage(response){
+    try {
+      const data = await response.json();
+      return data.error || `Request failed (${response.status})`;
+    } catch (e) {
+      return `Request failed (${response.status})`;
+    }
+  }
 
-                const blob = await response.blob();
-                const downloadUrl = window.URL.createObjectURL(blob);
-                
-                const link = document.getElementById('downloadDecompressed');
-                link.href = downloadUrl;
-                
-                // Remove the ".huff" extension if it's there
-                let restoredName = fileInput.files[0].name.replace('.huff', '');
-                if (restoredName === fileInput.files[0].name) {
-                    restoredName = "restored_" + restoredName;
-                }
-                link.download = restoredName;
-                
-                document.getElementById('decompressResult').classList.remove('hidden');
-            } catch (error) {
-                alert('Pipeline Error: ' + error.message);
-            } finally {
-                decompressBtn.disabled = false;
-                decompressBtn.innerText = 'Decompress File Back to Original';
-            }
-        });
-    </script>
+  // ---------- Generic dropzone wiring ----------
+  function wireDropzone(dropId, inputId, labelId, onFileSelected){
+    const drop = document.getElementById(dropId);
+    const input = document.getElementById(inputId);
+    const label = document.getElementById(labelId);
+
+    input.addEventListener('change', () => {
+      if (input.files.length) onFileSelected(input.files[0]);
+    });
+
+    ['dragenter', 'dragover'].forEach(evt =>
+      drop.addEventListener(evt, (e) => { e.preventDefault(); drop.classList.add('drag'); })
+    );
+    ['dragleave', 'drop'].forEach(evt =>
+      drop.addEventListener(evt, (e) => { e.preventDefault(); drop.classList.remove('drag'); })
+    );
+    drop.addEventListener('drop', (e) => {
+      const file = e.dataTransfer.files[0];
+      if (file) {
+        input.files = e.dataTransfer.files;
+        onFileSelected(file);
+      }
+    });
+  }
+
+  // ---------- Compress flow ----------
+  let compressFileRef = null;
+  wireDropzone('compressDrop', 'compressFile', 'compressFileName', (file) => {
+    compressFileRef = file;
+    document.getElementById('compressFileName').textContent = `${file.name} (${formatBytes(file.size)})`;
+    document.getElementById('compressBtn').disabled = false;
+    clearMsg(document.getElementById('compressMsg'));
+  });
+
+  document.getElementById('compressBtn').addEventListener('click', async () => {
+    if (!compressFileRef) return;
+    const btn = document.getElementById('compressBtn');
+    const progress = document.getElementById('compressProgress');
+    const msg = document.getElementById('compressMsg');
+
+    btn.disabled = true;
+    btn.textContent = 'Building Huffman tree…';
+    progress.classList.add('show');
+    clearMsg(msg);
+
+    const formData = new FormData();
+    formData.append('file', compressFileRef);
+
+    try {
+      const res = await fetch(`${API_BASE}/api/compress`, { method: 'POST', body: formData });
+      if (!res.ok) throw new Error(await readErrorMessage(res));
+
+      const stats = parseStatsHeader(res);
+      const blob = await res.blob();
+      triggerDownload(blob, `${compressFileRef.name}.huf`);
+
+      showMsg(msg, 'success', 'Compressed & downloaded',
+        stats ? `Saved ${stats.spaceSaving.toFixed(1)}% — ${formatBytes(stats.originalBytes)} → ${formatBytes(stats.compressedBytes)}.` : 'Your file has been downloaded.');
+
+      if (stats) renderResults(stats);
+    } catch (err) {
+      showMsg(msg, 'error', 'Compression failed', err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Compress & Download';
+      progress.classList.remove('show');
+    }
+  });
+
+  // ---------- Decompress flow ----------
+  let decompressFileRef = null;
+  wireDropzone('decompressDrop', 'decompressFile', 'decompressFileName', (file) => {
+    decompressFileRef = file;
+    document.getElementById('decompressFileName').textContent = `${file.name} (${formatBytes(file.size)})`;
+    document.getElementById('decompressBtn').disabled = false;
+    clearMsg(document.getElementById('decompressMsg'));
+  });
+
+  document.getElementById('decompressBtn').addEventListener('click', async () => {
+    if (!decompressFileRef) return;
+    const btn = document.getElementById('decompressBtn');
+    const progress = document.getElementById('decompressProgress');
+    const msg = document.getElementById('decompressMsg');
+
+    btn.disabled = true;
+    btn.textContent = 'Rebuilding tree & decoding…';
+    progress.classList.add('show');
+    clearMsg(msg);
+
+    const formData = new FormData();
+    formData.append('file', decompressFileRef);
+
+    try {
+      const res = await fetch(`${API_BASE}/api/decompress`, { method: 'POST', body: formData });
+      if (!res.ok) throw new Error(await readErrorMessage(res));
+
+      const stats = parseStatsHeader(res);
+      const blob = await res.blob();
+      const filename = (stats && stats.restoredFilename) || decompressFileRef.name.replace(/\.huf$/i, '') || 'restored_file';
+      triggerDownload(blob, filename);
+
+      showMsg(msg, 'success', 'Decompressed & downloaded',
+        stats ? `Restored ${formatBytes(stats.restoredSizeBytes)} exactly, bit for bit.` : 'Your file has been downloaded.');
+    } catch (err) {
+      showMsg(msg, 'error', 'Decompression failed', err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Decompress & Download';
+      progress.classList.remove('show');
+    }
+  });
+</script>
+
 </body>
 </html>

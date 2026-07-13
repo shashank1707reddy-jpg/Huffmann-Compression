@@ -1,150 +1,450 @@
+"""
+app.py — Flask backend for the Huffman Compression web app.
+
+IMPORTANT CONTEXT (read before touching anything below):
+The compiled C program (huffman_project) is NOT a command-line tool. Its
+`main()` takes no arguments at all — it is an interactive, menu-driven
+program that reads choices and file paths from stdin and prints results
+to stdout. The previous version of this file called it like a CLI
+(`huffman_project.exe -c src dst`), which the C program simply ignores,
+so it would sit there waiting on stdin forever (or exit immediately if
+stdin was closed) — hence the random hangs / failures / silent freezes.
+
+The fix: we "drive" the program by writing the exact sequence of menu
+keystrokes it expects to stdin (via subprocess `input=`), let it run to
+completion, then parse the plain-text report it prints to stdout with
+regular expressions. The C source itself is never touched or rebuilt.
+"""
+
+import json
 import os
+import platform
+import re
+import shutil
 import subprocess
-import uuid
-import heapq
-from flask import Flask, request, send_file, jsonify
+import tempfile
+
+from flask import Flask, jsonify, request, send_file, send_from_directory
 from flask_cors import CORS
 
-app = Flask(__name__)
-CORS(app)
+# --------------------------------------------------------------------------
+# App setup
+# --------------------------------------------------------------------------
 
-UPLOAD_FOLDER = 'temp_files'
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-def get_temp_path(extension=""):
-    return os.path.join(UPLOAD_FOLDER, f"{uuid.uuid4()}{extension}")
+app = Flask(__name__, static_folder=None)
+# Expose our custom stats header so the browser's fetch() can read it
+# cross-origin (needed if the frontend is ever served from a different
+# origin/port than the API).
+CORS(app, expose_headers=["X-Stats"])
 
-# Helper: Generates a live Huffman Code mapping of any file's bytes for our UI Console
-def generate_live_huffman_codes(data):
-    if not data:
-        return {}
-    
-    # Calculate byte frequencies
-    freq = {}
-    for byte in data:
-        freq[byte] = freq.get(byte, 0) + 1
-        
-    # Build tree structure
-    heap = [[weight, [symbol, ""]] for symbol, weight in freq.items()]
-    heapq.heapify(heap)
-    while len(heap) > 1:
-        lo = heapq.heappop(heap)
-        hi = heapq.heappop(heap)
-        for pair in lo[1:]:
-            pair[1] = '0' + pair[1]
-        for pair in hi[1:]:
-            pair[1] = '1' + pair[1]
-        heapq.heappush(heap, [lo[0] + hi[0]] + lo[1:] + hi[1:])
-        
-    # Translate to human readable symbols
+MAX_FILE_SIZE = 25 * 1024 * 1024  # 25 MB — generous for a class demo
+app.config["MAX_CONTENT_LENGTH"] = MAX_FILE_SIZE + (1 * 1024 * 1024)
+
+SUBPROCESS_TIMEOUT = 45  # seconds
+
+
+# --------------------------------------------------------------------------
+# Locate the compiled executable (never modified, only invoked)
+# --------------------------------------------------------------------------
+
+def _find_executable():
+    candidates = ["huffman_project", "huffman_project.exe", "a.out"]
+    for name in candidates:
+        path = os.path.join(BASE_DIR, name)
+        if os.path.isfile(path):
+            if platform.system() == "Windows" or os.access(path, os.X_OK):
+                return path
+    return None
+
+
+EXECUTABLE = _find_executable()
+
+
+# --------------------------------------------------------------------------
+# Core helper: drive the interactive CLI
+# --------------------------------------------------------------------------
+
+def run_huffman(lines, timeout=SUBPROCESS_TIMEOUT):
+    """
+    Feed `lines` (a list of strings, one per prompt the program will read)
+    to the interactive huffman_project process and return its full
+    (stdout, stderr, returncode). We close stdin after the last line,
+    which makes the program's main-menu fgets() return NULL and exit
+    cleanly — no need to explicitly select "Exit".
+    """
+    if not EXECUTABLE:
+        raise RuntimeError(
+            "Huffman executable not found next to app.py. "
+            "Build it first with `make` (see README.md)."
+        )
+
+    stdin_data = "\n".join(lines) + "\n"
+
+    env = dict(os.environ)
+    env["TERM"] = "xterm"  # keeps the program's clear_screen() calls quiet
+
+    try:
+        result = subprocess.run(
+            [EXECUTABLE],
+            input=stdin_data,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            cwd=BASE_DIR,
+            env=env,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(
+            "The Huffman engine did not respond in time. "
+            "Try a smaller file."
+        ) from exc
+    except OSError as exc:
+        raise RuntimeError(f"Could not start the Huffman engine: {exc}") from exc
+
+    return result.stdout, result.stderr, result.returncode
+
+
+def _first_error(stdout_text):
+    """The C program prints its own failures as lines starting with
+    '[ERROR]'. Surface the first one as a human-readable message."""
+    for line in stdout_text.splitlines():
+        line = line.strip()
+        if line.startswith("[ERROR]"):
+            return line[len("[ERROR]"):].strip()
+    return None
+
+
+# --------------------------------------------------------------------------
+# Output parsers — all regexes are matched against the *exact* printf
+# formats used in huffman.c / compression.c / file_handler.c / main.c
+# --------------------------------------------------------------------------
+
+def _int(pattern, text, default=0):
+    m = re.search(pattern, text)
+    return int(m.group(1)) if m else default
+
+
+def _float(pattern, text, default=0.0):
+    m = re.search(pattern, text)
+    return float(m.group(1)) if m else default
+
+
+_CODE_ROW_RE = re.compile(
+    r"^\s*\|\s*([^|]+?)\s*\|\s*(-?\d+)\s*\|\s*(\d+)\s*\|\s*([01]+)\s*\|\s*$",
+    re.MULTILINE,
+)
+
+_FREQ_ROW_RE = re.compile(
+    r"^\s*\|\s*([^|]+?)\s*\|\s*(\d+)\s*\|\s*(#+)\s*\|\s*$",
+    re.MULTILINE,
+)
+
+
+def parse_compression_stats(text):
+    return {
+        "originalBytes": _int(r"Original Size\s*:\s*(\d+)\s*bytes", text),
+        "payloadBits": _int(r"Payload Bits\s*:\s*(\d+)\s*bits", text),
+        "compressedBytes": _int(r"Payload Bytes\s*:\s*(\d+)\s*bytes", text),
+        "totalFileBytes": _int(r"Total \.huf Size:\s*(\d+)\s*bytes", text),
+        "compressionRatio": _float(r"Compression Ratio\s*:\s*([\d.]+)\s*:\s*1", text),
+        "spaceSaving": _float(r"Space Saving\s*:\s*([\d.]+)\s*%", text),
+    }
+
+
+def _clean_char_label(label):
+    """The C program pads printable characters *inside* the quotes
+    (printf "'%-3c'"), e.g. "'e  '" for the letter e. Collapse that
+    internal padding so the UI shows a clean "'e'"."""
+    label = label.strip()
+    m = re.match(r"^'(.)\s+'$", label)
+    if m:
+        return f"'{m.group(1)}'"
+    return label
+
+
+def parse_huffman_codes(text):
     codes = {}
-    if heap:
-        for pair in heap[0][1:]:
-            byte_val = pair[0]
-            code_str = pair[1]
-            if 32 <= byte_val <= 126:
-                char_repr = f"'{chr(byte_val)}'"
-            else:
-                char_repr = f"0x{byte_val:02X}"
-            codes[char_repr] = code_str
-            
-    # Sort by code length
-    return dict(sorted(codes.items(), key=lambda x: len(x[1])))
+    for label, ascii_val, freq, code in _CODE_ROW_RE.findall(text):
+        codes[_clean_char_label(label)] = {
+            "ascii": int(ascii_val),
+            "frequency": int(freq),
+            "code": code,
+        }
+    unique = _int(r"Unique characters:\s*(\d+)", text, default=len(codes))
+    avg_len = _float(r"Average code length\s*:\s*([\d.]+)", text)
+    return codes, unique, avg_len
 
-@app.route('/')
+
+def parse_file_analysis(text):
+    freq_table = {}
+    for label, count, _bar in _FREQ_ROW_RE.findall(text):
+        freq_table[label.strip()] = int(count)
+
+    return {
+        "fileSizeBytes": _int(r"File Size\s*:\s*(\d+)\s*bytes", text),
+        "totalCharacters": _int(r"Total Chars\s*:\s*(\d+)", text),
+        "uniqueCharacters": _int(r"Unique Chars\s*:\s*(\d+)", text),
+        "estimatedCompressionGain": _float(
+            r"Est\. Compression Gain\s*:\s*([\d.]+)\s*%", text
+        ),
+        "frequencyTable": freq_table,
+    }
+
+
+def parse_decompression_result(text):
+    return {"restoredSizeBytes": _int(r"Restored Size\s*:\s*(\d+)\s*bytes", text)}
+
+
+# --------------------------------------------------------------------------
+# Small utilities
+# --------------------------------------------------------------------------
+
+def _safe_suffix(filename, fallback=""):
+    """Return a short, filesystem-safe extension taken from the upload,
+    only used cosmetically (so the C program's .txt warning doesn't fire
+    needlessly) — never used to build paths that reach the shell."""
+    _, ext = os.path.splitext(filename or "")
+    ext = re.sub(r"[^A-Za-z0-9.]", "", ext)[:10]
+    return ext or fallback
+
+
+def _error_response(tmp_dir, message, status=500, log=None):
+    if log:
+        # Full engine transcript goes to the server console for debugging;
+        # the client only sees a clean, human-readable message.
+        print(f"[huffman] {message}\n--- engine output ---\n{log}\n---------------------")
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    return jsonify({"error": message}), status
+
+
+# --------------------------------------------------------------------------
+# Routes
+# --------------------------------------------------------------------------
+
+@app.route("/")
 def home():
-    return send_file('index.html')
+    return send_from_directory(BASE_DIR, "index.html")
 
-@app.route('/analyze', methods=['POST'])
+
+@app.route("/api/health", methods=["GET"])
+def health():
+    return jsonify(
+        {
+            "status": "ok" if EXECUTABLE else "missing_executable",
+            "executableFound": bool(EXECUTABLE),
+            "platform": platform.system(),
+        }
+    )
+
+
+@app.route("/api/analyze", methods=["POST"])
 def analyze():
-    if 'file' not in request.files:
-        return jsonify({'error': 'No file uploaded'}), 400
-    
-    file = request.files['file']
-    if file.filename == '':
-        return jsonify({'error': 'No selected file'}), 400
-        
-    # Read raw bytes to run analysis
-    file_bytes = file.read()
-    original_size = len(file_bytes)
-    
-    if original_size == 0:
-        return jsonify({'error': 'File is empty'}), 400
-        
-    # Generate mapping and counts
-    huffman_codes = generate_live_huffman_codes(file_bytes)
-    unique_chars = len(set(file_bytes))
-    
-    return jsonify({
-        'originalSize': original_size,
-        'uniqueCharacters': unique_chars,
-        'huffmanCodes': huffman_codes
-    })
+    if "file" not in request.files:
+        return jsonify(error="No file uploaded"), 400
+    file = request.files["file"]
+    if not file.filename:
+        return jsonify(error="No file selected"), 400
 
-@app.route('/compress', methods=['POST'])
+    tmp_dir = tempfile.mkdtemp(prefix="huf_")
+    try:
+        src_path = os.path.join(tmp_dir, "input" + _safe_suffix(file.filename))
+        file.save(src_path)
+
+        size = os.path.getsize(src_path)
+        if size == 0:
+            return _error_response(tmp_dir, "File is empty.", 400)
+        if size > MAX_FILE_SIZE:
+            return _error_response(
+                tmp_dir,
+                f"File too large (max {MAX_FILE_SIZE // (1024 * 1024)} MB).",
+                400,
+            )
+
+        try:
+            stdout, stderr, _code = run_huffman(["", "1", src_path, ""])
+        except RuntimeError as exc:
+            return _error_response(tmp_dir, str(exc), 503)
+
+        err = _first_error(stdout)
+        if err:
+            return _error_response(tmp_dir, err, 500, log=stdout[-1500:])
+
+        analysis = parse_file_analysis(stdout)
+        analysis["originalFilename"] = file.filename
+        analysis["originalSize"] = size
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        return jsonify(analysis)
+    except Exception as exc:  # noqa: BLE001 — surface as JSON, not an HTML 500 page
+        return _error_response(tmp_dir, f"Unexpected server error: {exc}", 500)
+
+
+@app.route("/api/compress", methods=["POST"])
 def compress():
-    if 'file' not in request.files:
-        return jsonify({'error': 'No file uploaded'}), 400
-    
-    file = request.files['file']
-    if file.filename == '':
-        return jsonify({'error': 'No selected file'}), 400
+    if "file" not in request.files:
+        return jsonify(error="No file uploaded"), 400
+    file = request.files["file"]
+    if not file.filename:
+        return jsonify(error="No file selected"), 400
 
-    # Retain the original file extension (PDF, Docx, etc) to process
-    _, ext = os.path.splitext(file.filename)
-    input_path = get_temp_path(ext)
-    file.save(input_path)
-    
-    compressed_path = get_temp_path(".bin")
-    
+    tmp_dir = tempfile.mkdtemp(prefix="huf_")
     try:
-        command = ["huffman_project.exe", "-c", input_path, compressed_path]
-        result = subprocess.run(command, capture_output=True, text=True, check=True)
-        
-        if os.path.exists(compressed_path):
-            return send_file(compressed_path, as_attachment=True, download_name=f"{file.filename}.huff")
-        else:
-            return jsonify({'error': 'Compression failed. Executable did not write output.', 'details': result.stderr}), 500
+        src_path = os.path.join(tmp_dir, "input" + _safe_suffix(file.filename))
+        file.save(src_path)
 
-    except subprocess.CalledProcessError as e:
-        return jsonify({'error': 'C program crashed or exited with error', 'details': e.stderr or e.stdout}), 500
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
-    finally:
-        if os.path.exists(input_path):
-            os.remove(input_path)
+        size = os.path.getsize(src_path)
+        if size == 0:
+            return _error_response(tmp_dir, "File is empty.", 400)
+        if size > MAX_FILE_SIZE:
+            return _error_response(
+                tmp_dir,
+                f"File too large (max {MAX_FILE_SIZE // (1024 * 1024)} MB).",
+                400,
+            )
 
-@app.route('/decompress', methods=['POST'])
+        dst_path = os.path.join(tmp_dir, "output.huf")
+
+        try:
+            # 2 = Compress File, then 5 = Display Huffman Codes (same
+            # session, so it reuses the tree we just built) so we can
+            # return the code table alongside the download in one call.
+            stdout, stderr, _code = run_huffman(
+                ["", "2", src_path, dst_path, "", "5", ""]
+            )
+        except RuntimeError as exc:
+            return _error_response(tmp_dir, str(exc), 503)
+
+        err = _first_error(stdout)
+        if err:
+            return _error_response(tmp_dir, err, 500, log=stdout[-1500:])
+
+        if not os.path.exists(dst_path):
+            return _error_response(
+                tmp_dir,
+                "Compression finished but no output file was produced.",
+                500,
+                log=stdout[-1500:],
+            )
+
+        stats = parse_compression_stats(stdout)
+        codes, unique_chars, avg_len = parse_huffman_codes(stdout)
+        stats.update(
+            {
+                "uniqueCharacters": unique_chars,
+                "averageCodeLength": avg_len,
+                "huffmanCodes": codes,
+                "originalFilename": file.filename,
+            }
+        )
+        if not stats["originalBytes"]:
+            stats["originalBytes"] = size
+
+        response = send_file(
+            dst_path,
+            as_attachment=True,
+            download_name=f"{file.filename}.huf",
+            mimetype="application/octet-stream",
+        )
+        response.headers["X-Stats"] = json.dumps(stats)
+        # Clean the temp dir only once the file has actually finished
+        # streaming to the client (NOT immediately after this function
+        # returns) — this is what previously caused flaky downloads.
+        response.call_on_close(lambda: shutil.rmtree(tmp_dir, ignore_errors=True))
+        return response
+    except Exception as exc:  # noqa: BLE001
+        return _error_response(tmp_dir, f"Unexpected server error: {exc}", 500)
+
+
+@app.route("/api/decompress", methods=["POST"])
 def decompress():
-    if 'file' not in request.files:
-        return jsonify({'error': 'No file uploaded'}), 400
-    
-    file = request.files['file']
-    if file.filename == '':
-        return jsonify({'error': 'No selected file'}), 400
+    if "file" not in request.files:
+        return jsonify(error="No file uploaded"), 400
+    file = request.files["file"]
+    if not file.filename:
+        return jsonify(error="No file selected"), 400
 
-    compressed_path = get_temp_path(".bin")
-    file.save(compressed_path)
-    
-    # Decompressed output file (assumed back to normal)
-    decompressed_path = get_temp_path(".output")
-    
+    tmp_dir = tempfile.mkdtemp(prefix="huf_")
     try:
-        command = ["huffman_project.exe", "-d", compressed_path, decompressed_path]
-        result = subprocess.run(command, capture_output=True, text=True, check=True)
-        
-        if os.path.exists(decompressed_path):
-            return send_file(decompressed_path, as_attachment=True, download_name="restored_file")
-        else:
-            return jsonify({'error': 'Decompression failed. Executable did not write output.', 'details': result.stderr}), 500
+        # Always save with a .huf extension regardless of what the browser
+        # sent — this sidesteps the CLI's "are you sure? (y/n)" prompt for
+        # non-.huf paths, which our fixed stdin script does not answer.
+        src_path = os.path.join(tmp_dir, "input.huf")
+        file.save(src_path)
 
-    except subprocess.CalledProcessError as e:
-        return jsonify({'error': 'C program crashed or exited with error', 'details': e.stderr or e.stdout}), 500
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
-    finally:
-        if os.path.exists(compressed_path):
-            os.remove(compressed_path)
+        size = os.path.getsize(src_path)
+        if size == 0:
+            return _error_response(tmp_dir, "File is empty.", 400)
+        if size > MAX_FILE_SIZE:
+            return _error_response(
+                tmp_dir,
+                f"File too large (max {MAX_FILE_SIZE // (1024 * 1024)} MB).",
+                400,
+            )
 
-if __name__ == '__main__':
-    app.run(port=5000, debug=True)
+        restored_name = file.filename
+        if restored_name.lower().endswith(".huf"):
+            restored_name = restored_name[:-4]
+        if not restored_name:
+            restored_name = "restored_file"
+
+        dst_path = os.path.join(tmp_dir, "restored.output")
+
+        try:
+            stdout, stderr, _code = run_huffman(["", "3", src_path, dst_path, ""])
+        except RuntimeError as exc:
+            return _error_response(tmp_dir, str(exc), 503)
+
+        err = _first_error(stdout) or _first_error(stderr)
+        if err:
+            return _error_response(tmp_dir, err, 500, log=(stdout + stderr)[-1500:])
+
+        if not os.path.exists(dst_path):
+            return _error_response(
+                tmp_dir,
+                "Decompression finished but no output file was produced. "
+                "Is this really a .huf file created by this app?",
+                500,
+                log=stdout[-1500:],
+            )
+
+        result = parse_decompression_result(stdout)
+        result["restoredFilename"] = restored_name
+
+        response = send_file(
+            dst_path,
+            as_attachment=True,
+            download_name=restored_name,
+            mimetype="application/octet-stream",
+        )
+        response.headers["X-Stats"] = json.dumps(result)
+        response.call_on_close(lambda: shutil.rmtree(tmp_dir, ignore_errors=True))
+        return response
+    except Exception as exc:  # noqa: BLE001
+        return _error_response(tmp_dir, f"Unexpected server error: {exc}", 500)
+
+
+@app.errorhandler(413)
+def too_large(_exc):
+    return jsonify(error="File too large for this demo server."), 413
+
+
+@app.errorhandler(404)
+def not_found(_exc):
+    return jsonify(error="Not found."), 404
+
+
+@app.errorhandler(500)
+def server_error(_exc):
+    return jsonify(error="Internal server error."), 500
+
+
+if __name__ == "__main__":
+    if not EXECUTABLE:
+        print(
+            "\n[WARNING] huffman_project executable was not found next to "
+            "app.py.\n           Build it first: `make` (see README.md)\n"
+        )
+    # threaded=True so a slow compression doesn't block e.g. the health
+    # check the frontend polls on load.
+    app.run(port=5000, debug=False, threaded=True)
